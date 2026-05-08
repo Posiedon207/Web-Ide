@@ -25,6 +25,11 @@ body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   margin: 0;
   padding: 0;
+}
+
+/* Only lock overflow when IDE is active — landing page needs to scroll */
+.ide-active body,
+body.ide-active {
   overflow: hidden;
 }
 
