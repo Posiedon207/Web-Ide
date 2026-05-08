@@ -186,7 +186,7 @@ export const useIDEStore = create<IDEState>()(
         set({ isSyncing: true });
         try {
           const state = get();
-          await fetch('http://localhost:3001/api/sync', {
+          await fetch('/api/sync', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ workspaces: state.workspaces, files: state.files })
@@ -201,7 +201,7 @@ export const useIDEStore = create<IDEState>()(
       loadFromBackend: async () => {
         set({ isSyncing: true });
         try {
-          const response = await fetch('http://localhost:3001/api/sync');
+          const response = await fetch('/api/sync');
           const data = await response.json();
           if (data && data.workspaces && data.files) {
             set((state) => {
