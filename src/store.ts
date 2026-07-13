@@ -72,10 +72,29 @@ export const useIDEStore = create<IDEState>()(
 
       createFile: (workspaceId, title, language) => {
         const newFileId = generateId();
+        
+        // Generate class name for Java dynamically
+        let className = title.split('.')[0] || 'Main';
+        className = className.replace(/[^a-zA-Z0-9_$]/g, '');
+        if (!/^[a-zA-Z_$]/.test(className)) {
+          className = 'Main';
+        }
+
+        let defaultContent = '';
+        if (language === 'java') {
+          defaultContent = `public class ${className} {\n    public static void main(String[] args) {\n        // Your code logic goes here\n        System.out.println("Hello, World!");\n    }\n}`;
+        } else if (language === 'cpp') {
+          defaultContent = `#include <iostream>\n\nint main() {\n    std::cout << "Hello, World!" << std::endl;\n    return 0;\n}`;
+        } else if (language === 'python') {
+          defaultContent = `# Your code logic goes here\nprint("Hello, World!")`;
+        } else if (language === 'javascript' || language === 'typescript') {
+          defaultContent = `// Your code logic goes here\nconsole.log("Hello, World!");`;
+        }
+
         const newFile: FileData = {
           id: newFileId,
           title,
-          content: '',
+          content: defaultContent,
           language_id: language,
           updatedAt: Date.now()
         };
