@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import Editor from '@monaco-editor/react';
 import { useIDEStore } from './store';
-import { CloudUpload, CloudDownload, Folder, FileCode2, Plus, X, AlignLeft, Loader2, ArrowLeft, Terminal, Zap, Shield } from 'lucide-react';
+import { CloudUpload, CloudDownload, Folder, FileCode2, Plus, X, AlignLeft, Loader2, ArrowLeft, Terminal, Zap, Shield, Play, Trash2 } from 'lucide-react';
 import Landing from './Landing';
 import './landing.css';
 
@@ -18,6 +18,14 @@ function IDEView({ onBack }: { onBack: () => void }) {
   const [editTitle, setEditTitle] = useState('');
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+
+  // Terminal state
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [isRunning, setIsRunning] = useState(false);
+  const [consoleOutput, setConsoleOutput] = useState('');
+  const [stdinValue, setStdinValue] = useState('');
+  const [executionStats, setExecutionStats] = useState<{ cpuTime?: string; memory?: string } | null>(null);
+  const [errorDetails, setErrorDetails] = useState<string | null>(null);
 
   // Lock scroll for IDE & animate mount
   useEffect(() => {
@@ -54,6 +62,62 @@ function IDEView({ onBack }: { onBack: () => void }) {
     await loadFromBackend();
     setSyncFeedback('Loaded!');
     setTimeout(() => setSyncFeedback(null), 2000);
+  };
+
+  const handleRunCode = async () => {
+    if (!activeFile) return;
+
+    setConsoleOpen(true);
+    setIsRunning(true);
+    setConsoleOutput('Compiling and running code...\n');
+    setErrorDetails(null);
+    setExecutionStats(null);
+
+    try {
+      const response = await fetch('/api/run', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          code: activeFile.content,
+          language: activeFile.language_id,
+          stdin: stdinValue
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        if (data.error === 'Credentials missing') {
+          setConsoleOutput('');
+          setErrorDetails(data.message);
+        } else {
+          setConsoleOutput(`Error: ${data.error || 'Execution failed'}\n${data.details || ''}`);
+        }
+        return;
+      }
+
+      // JDoodle API response format mapping
+      let outputText = '';
+      if (data.output) {
+        outputText += data.output;
+      }
+      
+      if (data.statusCode) {
+        outputText += `\nProcess exited with status code ${data.statusCode}`;
+      }
+
+      setConsoleOutput(outputText || 'Execution completed with no output.');
+      setExecutionStats({
+        cpuTime: data.cpuTime ? `${data.cpuTime}s` : undefined,
+        memory: data.memory ? `${Math.round(data.memory / 1024)}MB` : undefined
+      });
+    } catch (err: any) {
+      setConsoleOutput(`Connection Error: Failed to reach compiler backend.\n${err.message}`);
+    } finally {
+      setIsRunning(false);
+    }
   };
 
   return (
@@ -157,6 +221,19 @@ function IDEView({ onBack }: { onBack: () => void }) {
               <span className="sync-feedback">{syncFeedback}</span>
             )}
             {isSyncing && <Loader2 size={14} className="sync-spinner" />}
+            
+            {activeFile && (
+              <button 
+                onClick={handleRunCode} 
+                disabled={isRunning} 
+                className="tabbar-btn tabbar-btn-run"
+                title="Run Code"
+              >
+                {isRunning ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} fill="currentColor" />}
+                <span>Run</span>
+              </button>
+            )}
+
             <button onClick={handleLoad} disabled={isSyncing} className="tabbar-btn tabbar-btn-secondary">
               <CloudDownload size={13} /> <span>Load</span>
             </button>
@@ -166,40 +243,104 @@ function IDEView({ onBack }: { onBack: () => void }) {
           </div>
         </div>
 
-        {/* Editor */}
-        <div className="ide-editor-area">
-          {activeFile ? (
-            <Editor
-              height="100%"
-              language={activeFile.language_id}
-              theme="vs-dark"
-              value={activeFile.content}
-              onChange={(val) => updateFileContent(activeFile.id, val || '')}
-              options={{
-                minimap: { enabled: false },
-                fontSize: 14,
-                fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-                padding: { top: 16, bottom: 16 },
-                scrollBeyondLastLine: false,
-                smoothScrolling: true,
-                cursorBlinking: "smooth",
-                cursorSmoothCaretAnimation: "on",
-                formatOnPaste: true,
-                renderLineHighlight: 'gutter',
-                lineHeight: 22,
-                letterSpacing: 0.3,
-              }}
-            />
-          ) : (
-            <div className="ide-empty-state">
-              <div className="empty-icon-wrapper">
-                <FileCode2 size={56} className="empty-icon" />
+        {/* Editor & Console Area */}
+        <div className="ide-workspace-layout">
+          <div className="ide-editor-container">
+            {activeFile ? (
+              <Editor
+                height="100%"
+                language={activeFile.language_id}
+                theme="vs-dark"
+                value={activeFile.content}
+                onChange={(val) => updateFileContent(activeFile.id, val || '')}
+                options={{
+                  minimap: { enabled: false },
+                  fontSize: 14,
+                  fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+                  padding: { top: 16, bottom: 16 },
+                  scrollBeyondLastLine: false,
+                  smoothScrolling: true,
+                  cursorBlinking: "smooth",
+                  cursorSmoothCaretAnimation: "on",
+                  formatOnPaste: true,
+                  renderLineHighlight: 'gutter',
+                  lineHeight: 22,
+                  letterSpacing: 0.3,
+                }}
+              />
+            ) : (
+              <div className="ide-empty-state">
+                <div className="empty-icon-wrapper">
+                  <FileCode2 size={56} className="empty-icon" />
+                </div>
+                <h3 className="empty-title">No File Open</h3>
+                <p className="empty-subtitle">Select a file from the explorer or create a new one</p>
+                <button onClick={handleCreateFile} className="empty-cta">
+                  <Plus size={16} /> New File
+                </button>
               </div>
-              <h3 className="empty-title">No File Open</h3>
-              <p className="empty-subtitle">Select a file from the explorer or create a new one</p>
-              <button onClick={handleCreateFile} className="empty-cta">
-                <Plus size={16} /> New File
-              </button>
+            )}
+          </div>
+
+          {/* Console / Terminal Panel */}
+          {consoleOpen && (
+            <div className="ide-console-container">
+              <div className="ide-console-header">
+                <div className="console-title-group">
+                  <Terminal size={14} className="console-icon" />
+                  <span className="console-title">TERMINAL</span>
+                  {isRunning && <span className="console-badge-running">RUNNING</span>}
+                  {executionStats && (
+                    <div className="console-stats">
+                      {executionStats.cpuTime && <span className="stat-badge">CPU: {executionStats.cpuTime}</span>}
+                      {executionStats.memory && <span className="stat-badge">Memory: {executionStats.memory}</span>}
+                    </div>
+                  )}
+                </div>
+                <div className="console-actions">
+                  <button 
+                    onClick={() => setConsoleOutput('')} 
+                    className="console-btn" 
+                    title="Clear Terminal"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                  <button 
+                    onClick={() => setConsoleOpen(false)} 
+                    className="console-btn console-close-btn" 
+                    title="Close Terminal"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              </div>
+              
+              <div className="ide-console-body">
+                {errorDetails ? (
+                  <div className="ide-console-error-state">
+                    <Shield size={32} className="error-icon" />
+                    <h4>Compiler Credentials Setup Required</h4>
+                    <p>{errorDetails}</p>
+                    <div className="error-setup-guide">
+                      <span className="code-label">Add these to Vercel Environment Variables:</span>
+                      <code>JDOODLE_CLIENT_ID</code>
+                      <code>JDOODLE_CLIENT_SECRET</code>
+                    </div>
+                  </div>
+                ) : (
+                  <pre className="ide-console-output">{consoleOutput}</pre>
+                )}
+
+                <div className="ide-console-input-area">
+                  <span className="input-label">Standard Input (stdin)</span>
+                  <textarea 
+                    className="console-stdin-textarea"
+                    placeholder="Enter input values here..."
+                    value={stdinValue}
+                    onChange={(e) => setStdinValue(e.target.value)}
+                  />
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -215,8 +356,15 @@ function IDEView({ onBack }: { onBack: () => void }) {
             <span className="statusbar-dot" />
             <span className="statusbar-item">UTF-8</span>
             <span className="statusbar-dot" />
+            <button 
+              onClick={() => setConsoleOpen(!consoleOpen)} 
+              className={`statusbar-item statusbar-terminal-toggle ${consoleOpen ? 'active' : ''}`}
+            >
+              Terminal
+            </button>
+            <span className="statusbar-dot" />
             <span className="statusbar-item statusbar-status">
-              {isSyncing ? '● Syncing' : '● Ready'}
+              {isRunning ? '● Compiling' : isSyncing ? '● Syncing' : '● Ready'}
             </span>
           </div>
         </div>
