@@ -5,6 +5,23 @@ import { CloudUpload, CloudDownload, Folder, FileCode2, Plus, X, AlignLeft, Load
 import Landing from './Landing';
 import './landing.css';
 
+// Language detection helper based on file extension
+const detectLanguage = (filename: string): string => {
+  const ext = filename.split('.').pop()?.toLowerCase();
+  switch (ext) {
+    case 'java': return 'java';
+    case 'cpp':
+    case 'cc':
+    case 'cxx':
+    case 'h':
+    case 'hpp': return 'cpp';
+    case 'py': return 'python';
+    case 'js': return 'javascript';
+    case 'ts': return 'typescript';
+    default: return 'java';
+  }
+};
+
 // ─── Premium IDE View ────────────────────────────────────────────────────────
 function IDEView({ onBack }: { onBack: () => void }) {
   const { 
@@ -49,7 +66,10 @@ function IDEView({ onBack }: { onBack: () => void }) {
   };
 
   const handleCreateFile = () => {
-    createFile('default', `NewFile${Math.floor(Math.random() * 100)}.java`, 'java');
+    const filename = prompt('Enter filename (e.g. main.cpp, Main.java):', 'main.cpp');
+    if (!filename) return;
+    const lang = detectLanguage(filename);
+    createFile('default', filename, lang);
   };
 
   const handleSync = async () => {
